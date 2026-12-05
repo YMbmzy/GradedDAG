@@ -119,6 +119,7 @@ func (local *LocalDAG) GetGrade(round, node int) (grade int) {
 	if round%WaveRound == 0 {
 		local.muGrade.RLock()
 		if slot, ok := local.gradeDAG[round]; !ok {
+			local.muGrade.RUnlock()
 			return 0
 		} else {
 			grade = slot[NodeID(node)]
