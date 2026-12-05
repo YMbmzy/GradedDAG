@@ -1,53 +1,53 @@
-import subprocess
 from fabric import task
+from invoke.exceptions import Exit
 
-from benchmark.commands import CommandMaker
 from benchmark.local import LocalBench
 from benchmark.logs import ParseError, LogParser
-from benchmark.utils import BenchError,Print
+from benchmark.utils import BenchError, Print
+from benchmark.plot import Ploter, PlotError
 from alibaba.instance import InstanceManager
 from alibaba.remote import Bench
+from alibaba.collector import Collector
+
 
 @task
 def local(ctx):
     ''' Run benchmarks on localhost '''
     bench_params = {
         'nodes': 4,
+        'rate': 10000,
+        'tx_size': 16,
+        'faults': 0,
         'duration': 30,
-        'rate': 3_000,                  # tx send rate
-        'batch_size': 200,              # the max number of tx that can be hold 
-        'log_level': 0b1111,            # 0x1 infolevel 0x2 debuglevel 0x4 warnlevel 0x8 errorlevel
-        'protocol_name': "gradeddag"
     }
     node_params = {
-        "pool": {
-            # "rate": 1_000,              # ignore: tx send rate 
-            "tx_size": 250,               # tx size
-            # "batch_size": 200,          # ignore: the max number of tx that can be hold 
-            "max_queue_size": 10_000 
-	    },
-        "consensus": {
-            "sync_timeout": 500,        # node sync time
-            "network_delay": 50,        # network delay
-            "min_block_delay": 0,       # send block delay
-            "ddos": False,              # DDOS attack
-            "faults": 0,                # the number of byzantine node
-            "retry_delay": 5_000        # request block period
-        }
+        'consensus': {
+            'sync_timeout': 500, # node sync delay: txs are generated once all nodes are online and synchronized
+            'network_delay': 10000, # message delay on the leaders' proposals during DDoS, valid when ddos is True
+            'min_block_delay': 0,
+            'ddos': False, # True for DDoS attack on the leader, False otherwise
+            'retry_delay': 10_000, # sync retry delay
+        },
+        'pool': {
+            'batch_size': 1_000, # txs per block: one payload of 1_000 txs, as in Jcarus/Tusk/sMVBA blocks
+            'max_queue_size': 100_000,
+        },
     }
     try:
-        ret = LocalBench(bench_params, node_params).run(debug=True).result()
+        ret = LocalBench(bench_params, node_params).run(debug=False).result()
         print(ret)
     except BenchError as e:
         Print.error(e)
 
+
 @task
-def create(ctx, nodes=2):
-    ''' Create a testbed'''
+def create(ctx, nodes=1): # 每个地域创建 nodes 台机器，每台机器运行一个节点
+    ''' Create `nodes` Alibaba Cloud instances per region '''
     try:
         InstanceManager.make().create_instances(nodes)
     except BenchError as e:
         Print.error(e)
+
 
 @task
 def destroy(ctx):
@@ -57,13 +57,6 @@ def destroy(ctx):
     except BenchError as e:
         Print.error(e)
 
-@task
-def cleansecurity(ctx):
-    ''' Destroy the testbed '''
-    try:
-        InstanceManager.make().delete_security()
-    except BenchError as e:
-        Print.error(e)
 
 @task
 def start(ctx, max=10):
@@ -73,6 +66,7 @@ def start(ctx, max=10):
     except BenchError as e:
         Print.error(e)
 
+
 @task
 def stop(ctx):
     ''' Stop all machines '''
@@ -81,19 +75,6 @@ def stop(ctx):
     except BenchError as e:
         Print.error(e)
 
-@task
-def install(ctx):
-    try:
-        Bench(ctx).install()
-    except BenchError as e:
-        Print.error(e)
-
-@task
-def uploadexec(ctx):
-    try:
-        Bench(ctx).upload_exec()
-    except BenchError as e:
-        Print.error(e)
 
 @task
 def info(ctx):
@@ -103,65 +84,125 @@ def info(ctx):
     except BenchError as e:
         Print.error(e)
 
+
+@task
+def install(ctx):
+    ''' Prepare all machines (cloud-init, tmux, shared port range) to run uploaded binaries '''
+    try:
+        Bench(ctx).install()
+    except BenchError as e:
+        Print.error(e)
+
+
 @task
 def remote(ctx):
-    ''' Run benchmarks on AWS '''
+    ''' Run benchmarks on Alibaba Cloud '''
     bench_params = {
-        'nodes': [10],
-        'node_instance': 1,                                             # the number of running instance for a node  (max = 4)
-        'duration': 30,
-        'rate': 8_000,                                                  # tx send rate
-        'batch_size': [5_00,1_000,2_000,2_500,3_300,4_000,5_000],                              # the max number of tx that can be hold 
-        'log_level': 0b1111,                                            # 0x1 infolevel 0x2 debuglevel 0x4 warnlevel 0x8 errorlevel
-        'protocol_name': "gradeddag",
-        'runs': 1
+        'nodes': [4],
+        'rate': [550_000, 650_000],
+        'tx_size': 16,
+        'faults': 0,
+        'duration': 100,
+        'runs': 1,
     }
     node_params = {
-        "pool": {
-            # "rate": 1_000,              # ignore: tx send rate 
-            "tx_size": 250,               # tx size
-            # "batch_size": 200,          # ignore: the max number of tx that can be hold 
-            "max_queue_size": 100_000 
-	    },
-        "consensus": {
-            "sync_timeout": 1_000,      # node sync time
-            "network_delay": 1_000,     # network delay
-            "min_block_delay": 0,       # send block delay
-            "ddos": False,              # DDOS attack
-            "faults": 3,                # the number of byzantine node
-            "retry_delay": 5_000        # request block period
-        }
+        'consensus': {
+            'sync_timeout': 10_000, # node sync delay: txs are generated once all nodes are online and synchronized
+            'network_delay': 20_000, # message delay on the leaders' proposals during DDoS
+            'min_block_delay': 0, # blocking delay after each own proposal
+            'ddos': False, # True for DDoS attack on the leader, False otherwise
+            'retry_delay': 100_000, # sync retry delay
+        },
+        'pool': {
+            'batch_size': 1_000, # txs per block: one payload of 1_000 txs, as in Jcarus/Tusk/sMVBA blocks
+            'max_queue_size': 100_000,
+        },
     }
     try:
         Bench(ctx).run(bench_params, node_params, debug=False)
     except BenchError as e:
         Print.error(e)
 
+
+@task
+def plot(ctx):
+    ''' Plot performance using the logs generated by "fab remote" '''
+    plot_params = {
+        'nodes': [10, 20, 50],
+        'tx_size': 512,
+        'faults': [0],
+        'max_latency': [3_000, 6_000]
+    }
+    try:
+        Ploter.plot(plot_params)
+    except PlotError as e:
+        Print.error(BenchError('Failed to plot performance', e))
+
+
 @task
 def kill(ctx):
-    ''' Stop any HotStuff execution on all machines '''
+    ''' Stop any GradedDAG execution on all machines '''
     try:
         Bench(ctx).kill()
     except BenchError as e:
         Print.error(e)
 
-@task
-def download(ctx,node_instance=2,ts="2024-06-19-09-02-46"):
-    ''' download logs '''
-    try:
-        print(Bench(ctx).download(node_instance,ts).result())
-    except BenchError as e:
-        Print.error(e)
-
-@task
-def clean(ctx):
-    cmd = f'{CommandMaker.cleanup_configs()};rm -f main'
-    subprocess.run([cmd], shell=True, stderr=subprocess.DEVNULL)
 
 @task
 def logs(ctx):
     ''' Print a summary of the logs '''
-    # try:
-    print(LogParser.process('./logs/2024-06-03v11:18:47').result())
-    # except ParseError as e:
-    #     Print.error(BenchError('Failed to parse logs', e))
+    try:
+        print(LogParser.process('./logs').result())
+    except ParseError as e:
+        Print.error(BenchError('Failed to parse logs', e))
+
+
+def _collector_command(ctx, operation, **kwargs):
+    try:
+        return getattr(Collector(ctx), operation)(**kwargs)
+    except Exception as error:
+        failure = error if isinstance(error, BenchError) else BenchError('Collector command failed', error)
+        Print.error(failure)
+        raise Exit(code=1) from error
+
+
+@task
+def collector_create(ctx):
+    ''' Create or reuse the independent collector (starts it if stopped) '''
+    _collector_command(ctx, 'create')
+
+
+@task
+def collector_setup(ctx):
+    ''' Install GradedDAG/Python and copy configured SSH/Alibaba credentials '''
+    _collector_command(ctx, 'setup')
+
+
+@task
+def collector_ssh(ctx):
+    ''' Open an interactive SSH shell in the collector benchmark directory '''
+    _collector_command(ctx, 'ssh')
+
+
+@task
+def collector_download(ctx, directory=''):
+    ''' Download all collector results into a new unique directory '''
+    _collector_command(ctx, 'download', directory=directory, snapshot=True)
+
+
+@task
+def collector_sync(ctx, directory=''):
+    ''' Pull changed results; remote overwrites local, without deleting local files '''
+    _collector_command(ctx, 'download', directory=directory, snapshot=False)
+
+
+@task
+def collector_info(ctx):
+    ''' Display collector identity, status, SSH command and result directories '''
+    _collector_command(ctx, 'info')
+
+
+@task
+def collector_destroy(ctx):
+    ''' Destroy only the collector after typing its identity to confirm '''
+    _collector_command(ctx, 'destroy')

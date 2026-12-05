@@ -1,14 +1,28 @@
 {
-  "key": {
-    "name": "gradeddag",
-    "path": "/root/.ssh/id_rsa",
-    "accesskey": "/root/.aliyun/access.json"
-  },
-  "ports": {
-    "consensus": 8000
-  },
-  "instances": {
-    "type": "ecs.g6e.xlarge",
-    "regions": ["eu-central-1", "ap-northeast-2", "ap-southeast-1", "us-east-1"]
-  }
+    "key": {
+        "name": "ymbmzy",
+        "path": "~/.ssh/Aliyun/id_ed25519",
+        "accesskey": "~/.aliyun/access.json"
+    },
+    "ssh": {
+        "user": "root"
+    },
+    "ports": {
+        "consensus": 8000
+    },
+    "repo": {
+        "name": "GradedDAG",
+        "url": "https://github.com/YMbmzy/GradedDAG.git",
+        "branch": "main"
+    },
+    "instances": {
+        "name": "JcarusTestbed",
+        "type": "ecs.g9i.xlarge",
+        "regions": [
+            "us-east-1",
+            "ap-southeast-1",
+            "us-west-1",
+            "eu-central-1"
+        ]
+    }
 }

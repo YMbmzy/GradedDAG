@@ -17,8 +17,9 @@ class Key:
             data = load(f)
         return cls(data['public'], data['private'])
 
+
 class TSSKey:
-    def __init__(self, N, T,pub, share):
+    def __init__(self, N, T, pub, share):
         self.N = N
         self.T = T
         self.pub = pub
@@ -29,7 +30,7 @@ class TSSKey:
         assert isinstance(filename, str)
         with open(filename, 'r') as f:
             data = load(f)
-        return cls(data['N'], data['T'],data['pub'], data['share'])
+        return cls(data['N'], data['T'], data['pub'], data['share'])
 
 
 class Committee:
@@ -59,6 +60,11 @@ class Committee:
     def size(self):
         return len(self.json)
 
+    @staticmethod
+    def threshold(nodes):
+        # Threshold signatures need 2f+1 shares.
+        return 2 * ((nodes - 1) // 3) + 1
+
 
 class LocalCommittee(Committee):
     def __init__(self, pubkeys, ids, port):
@@ -76,51 +82,83 @@ class NodeParameters:
             inputs += [json['consensus']['sync_timeout']]
             inputs += [json['consensus']['network_delay']]
             inputs += [json['consensus']['min_block_delay']]
-            inputs += [json['consensus']['ddos']]
-            inputs += [json['consensus']['faults']]
             inputs += [json['consensus']['retry_delay']]
-            inputs += [json['pool']['tx_size']]
+            inputs += [json['pool']['batch_size']]
             inputs += [json['pool']['max_queue_size']]
+            ddos = json['consensus']['ddos']
         except KeyError as e:
             raise ConfigError(f'Malformed parameters: missing key {e}')
 
-        # if not all(isinstance(x, int) for x in inputs):
-        #     raise ConfigError('Invalid parameters type')
+        if not all(isinstance(x, int) for x in inputs) or not isinstance(ddos, bool):
+            raise ConfigError('Invalid parameters type')
 
+        # The node starts generating transactions sync_timeout ms after all
+        # nodes are online, like the Rust clients' node_sync_delay.
         self.sync_timeout = json['consensus']['sync_timeout']
-        self.network_delay = json['consensus']['network_delay'] 
-        self.ddos = json['consensus']['ddos']
-        self.faults = int(json['consensus']['faults'])
-        self.tx_size = int(json['pool']['tx_size'])
+        self.network_delay = json['consensus']['network_delay']
+        self.ddos = ddos
         self.json = json
 
-    def print(self, filename):
+    def print(self, filename, rate, tx_size, faults):
+        ''' Write the node parameters with the per-node load and faults of one run. '''
         assert isinstance(filename, str)
+        json = {
+            'consensus': {**self.json['consensus'], 'faults': faults},
+            'pool': {**self.json['pool'], 'rate': rate, 'tx_size': tx_size},
+        }
         with open(filename, 'w') as f:
-            dump(self.json, f, indent=4, sort_keys=True)
+            dump(json, f, indent=4, sort_keys=True)
 
 
 class BenchParameters:
     def __init__(self, json):
         try:
-            nodes = json['nodes'] 
+            nodes = json['nodes']
             nodes = nodes if isinstance(nodes, list) else [nodes]
             if not nodes or any(x <= 0 for x in nodes):
                 raise ConfigError('Missing or invalid number of nodes')
-            
-            batch_szie = json['batch_size'] 
-            batch_szie = batch_szie if isinstance(batch_szie, list) else [batch_szie]
-            if not batch_szie:
-                raise ConfigError('Missing batch_size')
+
+            rate = json['rate']
+            rate = rate if isinstance(rate, list) else [rate]
+            if not rate:
+                raise ConfigError('Missing input rate')
 
             self.nodes = [int(x) for x in nodes]
-            self.log_level = int(json['log_level'])
-            self.rate = int(json['rate'])
-            self.batch_szie = [int(x) for x in batch_szie]
+            self.rate = [int(x) for x in rate]
+            self.tx_size = int(json['tx_size'])
+            self.faults = int(json['faults'])
             self.duration = int(json['duration'])
             self.runs = int(json['runs']) if 'runs' in json else 1
-            self.node_instance = int(json['node_instance']) if 'node_instance' in json else 1
-            self.protocol = json['protocol_name']
+        except KeyError as e:
+            raise ConfigError(f'Malformed bench parameters: missing key {e}')
+
+        except ValueError:
+            raise ConfigError('Invalid parameters type')
+
+        if min(self.nodes) <= self.faults:
+            raise ConfigError('There should be more nodes than faults')
+
+
+class PlotParameters:
+    def __init__(self, json):
+        try:
+            nodes = json['nodes']
+            nodes = nodes if isinstance(nodes, list) else [nodes]
+            if not nodes:
+                raise ConfigError('Missing number of nodes')
+            self.nodes = [int(x) for x in nodes]
+
+            self.tx_size = int(json['tx_size'])
+
+            faults = json['faults']
+            faults = faults if isinstance(faults, list) else [faults]
+            self.faults = [int(x) for x in faults] if faults else [0]
+
+            max_lat = json['max_latency']
+            max_lat = max_lat if isinstance(max_lat, list) else [max_lat]
+            if not max_lat:
+                raise ConfigError('Missing max latency')
+            self.max_latency = [int(x) for x in max_lat]
 
         except KeyError as e:
             raise ConfigError(f'Malformed bench parameters: missing key {e}')
