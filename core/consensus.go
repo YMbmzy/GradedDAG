@@ -34,6 +34,10 @@ func Consensus(
 		"Consensus DDos: %v, Faults: %v \n",
 		parameters.DDos, parameters.Faults,
 	)
+	logger.Info.Printf(
+		"Consensus crashed nodes: %v, block delay max: %v ms \n",
+		parameters.CrashedNodes, parameters.BlockDelayMax,
+	)
 	if id < NodeID(parameters.Faults) {
 		logger.Info.Println("Byzantine Node")
 	} else {

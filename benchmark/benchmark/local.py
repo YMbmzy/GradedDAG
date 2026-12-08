@@ -79,9 +79,10 @@ class LocalBench:
             committee = LocalCommittee(names, ids, self.BASE_PORT)
             committee.print(PathMaker.committee_file())
 
-            # GradedDAG nodes wait for every peer, so faulty nodes are booted
-            # but stay silent (the first `faults` ids). Each honest node
-            # generates its share of the load, like one Rust client per node.
+            # Each node generates its share of the load, like one Rust client
+            # per node. Faulty nodes (the last `faults` ids) are booted and
+            # generate txs too, but only the honest ones count: together they
+            # generate `rate`.
             rate_share = ceil(rate / (nodes - self.faults))
             self.node_parameters.print(
                 PathMaker.parameters_file(), rate_share, self.tx_size, self.faults
@@ -91,6 +92,7 @@ class LocalBench:
             Print.info(f'{self.faults} faults')
             Print.info(f'Network delay {self.node_parameters.network_delay} ms')
             Print.info(f'DDOS attack {self.node_parameters.ddos}')
+            Print.info(f'Block delay max {self.node_parameters.block_delay_max} ms')
 
             # Run the nodes.
             for i in ids:

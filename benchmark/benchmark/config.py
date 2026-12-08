@@ -85,6 +85,7 @@ class NodeParameters:
             inputs += [json['consensus']['retry_delay']]
             inputs += [json['pool']['batch_size']]
             inputs += [json['pool']['max_queue_size']]
+            inputs += [json['consensus']['block_delay_max']]
             ddos = json['consensus']['ddos']
         except KeyError as e:
             raise ConfigError(f'Malformed parameters: missing key {e}')
@@ -97,13 +98,15 @@ class NodeParameters:
         self.sync_timeout = json['consensus']['sync_timeout']
         self.network_delay = json['consensus']['network_delay']
         self.ddos = ddos
+        self.block_delay_max = json['consensus']['block_delay_max']
         self.json = json
 
     def print(self, filename, rate, tx_size, faults):
-        ''' Write the node parameters with the per-node load and faults of one run. '''
+        ''' Write the node parameters with the per-node load and faults of one run:
+        the last `faults` nodes are consensus-crashed. '''
         assert isinstance(filename, str)
         json = {
-            'consensus': {**self.json['consensus'], 'faults': faults},
+            'consensus': {**self.json['consensus'], 'crashed_nodes': faults},
             'pool': {**self.json['pool'], 'rate': rate, 'tx_size': tx_size},
         }
         with open(filename, 'w') as f:

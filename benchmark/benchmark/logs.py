@@ -222,13 +222,13 @@ class LogParser:
     def process(cls, directory, faults=0, ddos=False):
         assert isinstance(directory, str)
 
-        # Like the Rust benchmarks, only the honest nodes and their load count:
-        # GradedDAG's faulty nodes are the first `faults` ids (see core.Run).
+        # The last `faults` nodes are consensus-crashed: their logs (clients
+        # included) do not count, only the honest nodes' load and performance.
         ids = sorted(
             int(search(r'node-info-(\d+)\.log$', x).group(1))
             for x in glob(join(directory, 'node-info-*.log'))
         )
-        ids = [i for i in ids if i >= faults]
+        ids = ids[:len(ids) - faults]
 
         def read(filename):
             with open(join(directory, filename), 'r') as f:

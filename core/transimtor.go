@@ -2,6 +2,7 @@ package core
 
 import (
 	"gradeddag/network"
+	"math/rand"
 	"time"
 )
 
@@ -46,6 +47,11 @@ func NewTransmitor(
 }
 
 func (tr *Transmitor) Send(from, to NodeID, msg ConsensusMessage) error {
+	// A crashed node (one of the last CrashedNodes ids) sends no consensus message at all.
+	if tr.parameters.CrashedNodes > 0 && int(from) >= tr.committee.Size()-tr.parameters.CrashedNodes {
+		return nil
+	}
+
 	var addr []string
 
 	if to == NONE {
@@ -55,7 +61,19 @@ func (tr *Transmitor) Send(from, to NodeID, msg ConsensusMessage) error {
 	}
 
 	// filter
-	if tr.parameters.DDos && (msg.MsgType() == GRBCProposeType || msg.MsgType() == CBCProposeType) {
+	if tr.parameters.BlockDelayMax > 0 && (msg.MsgType() == GRBCProposeType || msg.MsgType() == CBCProposeType) {
+		// Each recipient gets the block after its own delay.
+		for _, a := range addr {
+			address := []string{a}
+			delay := rand.Intn(tr.parameters.BlockDelayMax + 1)
+			time.AfterFunc(time.Millisecond*time.Duration(delay), func() {
+				tr.msgCh <- &network.NetMessage{
+					Msg:     msg,
+					Address: address,
+				}
+			})
+		}
+	} else if tr.parameters.DDos && (msg.MsgType() == GRBCProposeType || msg.MsgType() == CBCProposeType) {
 		time.AfterFunc(time.Millisecond*time.Duration(tr.parameters.NetwrokDelay), func() {
 			tr.msgCh <- &network.NetMessage{
 				Msg:     msg,

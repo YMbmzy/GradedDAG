@@ -9,6 +9,12 @@ type Parameters struct {
 	DDos          bool `json:"ddos"`
 	Faults        int  `json:"faults"`
 	RetryDelay    int  `json:"retry_delay"`
+	// Crash experiment: the last CrashedNodes nodes (by id) send no consensus message at all.
+	// 0 disables it.
+	CrashedNodes int `json:"crashed_nodes"`
+	// Unstable network: every recipient of a block gets it after its own uniform
+	// [0, BlockDelayMax] ms delay. 0 disables it.
+	BlockDelayMax int `json:"block_delay_max"`
 }
 
 var DefaultParameters = Parameters{
@@ -18,6 +24,8 @@ var DefaultParameters = Parameters{
 	DDos:          false,
 	Faults:        0,
 	RetryDelay:    5_000,
+	CrashedNodes:  0,
+	BlockDelayMax: 0,
 }
 
 type NodeID int

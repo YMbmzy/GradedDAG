@@ -226,9 +226,11 @@ class Bench:
         g.run(cmd, hide=True)
 
         # GradedDAG nodes generate their own transactions once all nodes are
-        # online and synchronized: each node gets the share a Rust client gets.
-        committee_size = len(hosts)
-        rate_share = ceil(rate / committee_size)
+        # online and synchronized: each node gets the share a Rust client gets
+        # (faulty nodes too, but only the honest ones count: together they
+        # generate `rate`).
+        honest = len(hosts) - bench_parameters.faults
+        rate_share = ceil(rate / honest)
         node_parameters.print(
             PathMaker.parameters_file(), rate_share, bench_parameters.tx_size,
             bench_parameters.faults
@@ -236,8 +238,8 @@ class Bench:
         parameters = PathMaker.parameters_file()
         self._parallel(hosts, lambda i, c: c.put(parameters, self._remote(parameters)))
 
-        # Run the nodes. GradedDAG nodes wait for every peer, so faulty nodes
-        # are booted but stay silent (the first `faults` ids).
+        # Run the nodes. Faulty nodes (the last `faults` ids) are booted too:
+        # only their consensus is crashed.
         node_cmds = [
             CommandMaker.run_node(
                 i,
@@ -305,6 +307,7 @@ class Bench:
         Print.info(f'{bench_parameters.faults} faults')
         Print.info(f'Network delay {node_parameters.network_delay} ms')
         Print.info(f'DDOS attack {node_parameters.ddos}')
+        Print.info(f'Block delay max {node_parameters.block_delay_max} ms')
 
         # Run benchmarks.
         for n in bench_parameters.nodes:
